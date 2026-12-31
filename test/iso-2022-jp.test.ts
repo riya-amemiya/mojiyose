@@ -63,6 +63,16 @@ describe("known byte sequences", () => {
     );
   });
 
+  it("stays in the Roman set for U+203E and shared ASCII", () => {
+    expect(Array.from(iso2022JpEncode("\u203eA\\"))).toEqual([
+      0x1b, 0x28, 0x4a, 0x7e, 0x41, 0x1b, 0x28, 0x42, 0x5c,
+    ]);
+  });
+
+  it("encodes U+2212 as the full-width hyphen-minus", () => {
+    expect(iso2022JpDecode(iso2022JpEncode("\u2212"))).toBe("\uff0d");
+  });
+
   it("leaves pure ASCII untouched", () => {
     expect(Array.from(iso2022JpEncode("Hello"))).toEqual([
       0x48, 0x65, 0x6c, 0x6c, 0x6f,
@@ -120,10 +130,64 @@ describe("characters the encoder cannot represent", () => {
   });
 });
 
+describe("decoder states", () => {
+  const cases: [name: string, bytes: number[], expected: string][] = [
+    [
+      "decodes the Roman set",
+      [0x1b, 0x28, 0x4a, 0x5c, 0x7e, 0x41, 0x1b, 0x28, 0x42],
+      "\u00a5\u203eA",
+    ],
+    [
+      "decodes half-width katakana",
+      [0x1b, 0x28, 0x49, 0x21, 0x5f, 0x1b, 0x28, 0x42],
+      "\uff61\uff9f",
+    ],
+    [
+      "decodes the older jis0208 escape",
+      [0x1b, 0x24, 0x40, 0x24, 0x22],
+      "\u3042",
+    ],
+  ];
+  for (const [name, bytes, expected] of cases) {
+    it(name, () => {
+      expect(iso2022JpDecode(Uint8Array.from(bytes))).toBe(expected);
+    });
+  }
+});
+
 describe("malformed input", () => {
-  it("replaces an unknown escape sequence with U+FFFD", () => {
-    expect(iso2022JpDecode(Uint8Array.of(0x1b, 0x41))).toBe("\ufffdA");
-  });
+  const cases: [name: string, bytes: number[], expected: string][] = [
+    ["an unknown escape sequence", [0x1b, 0x41], "\ufffdA"],
+    ["an unknown escape body", [0x1b, 0x28, 0x41], "\ufffd(A"],
+    ["an escape at the end", [0x1b], "\ufffd"],
+    ["an escape cut after its first byte", [0x1b, 0x28], "\ufffd("],
+    ["shift codes and 8-bit bytes in ASCII", [0x0e, 0x80], "\ufffd\ufffd"],
+    ["a shift code in the Roman set", [0x1b, 0x28, 0x4a, 0x0f], "\ufffd"],
+    [
+      "a byte outside the katakana range",
+      [0x1b, 0x28, 0x49, 0x60, 0x21],
+      "\ufffd\uff61",
+    ],
+    ["an invalid lead byte", [0x1b, 0x24, 0x42, 0x20], "\ufffd"],
+    ["an invalid trail byte", [0x1b, 0x24, 0x42, 0x24, 0x20], "\ufffd"],
+    ["an unmapped pointer", [0x1b, 0x24, 0x42, 0x29, 0x21], "\ufffd"],
+    ["a dangling lead byte", [0x1b, 0x24, 0x42, 0x24], "\ufffd"],
+    [
+      "an escape inside a character",
+      [0x1b, 0x24, 0x42, 0x24, 0x1b, 0x28, 0x42, 0x41],
+      "\ufffdA",
+    ],
+    [
+      "two escapes without output between them",
+      [0x1b, 0x24, 0x42, 0x1b, 0x28, 0x42, 0x41],
+      "\ufffdA",
+    ],
+  ];
+  for (const [name, bytes, expected] of cases) {
+    it(`replaces ${name} with U+FFFD`, () => {
+      expect(iso2022JpDecode(Uint8Array.from(bytes))).toBe(expected);
+    });
+  }
 
   it('throws when onMalformed is "throw"', () => {
     expect(() =>

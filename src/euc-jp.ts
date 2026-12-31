@@ -6,8 +6,10 @@
 // three-byte (0x8F) decode path; the encoder never emits jis0212, matching the
 // spec, so encoding needs jis0208 alone.
 import { unpackUint16Table } from "./base64";
+import { toBytes } from "./bytes";
 import type { Codec, DecodeOptions, EncodeOptions } from "./codec";
 import { createTextWriter } from "./decode-util";
+import { scoreJapanese } from "./detect-util";
 import { createByteWriter } from "./encode-util";
 import { jis0208DecodeIndex, jis0208EncodeMap } from "./jis0208";
 import { JIS0212_BASE64, JIS0212_LENGTH } from "./jis0212-table";
@@ -24,15 +26,16 @@ function jis0212DecodeIndex(): Uint16Array {
  * "throw".
  */
 export function eucJpDecode(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   options: DecodeOptions = {},
 ): string {
+  const bytes = toBytes(input);
   const jis0208 = jis0208DecodeIndex();
   const units = createTextWriter("EUC-JP", options);
   let lead = 0;
   let jis0212 = false;
-  for (let i = 0; i < input.length; i++) {
-    const byte = input[i];
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i];
     if (lead === 0x8e && byte >= 0xa1 && byte <= 0xdf) {
       lead = 0;
       units.push(0xff61 - 0xa1 + byte);
@@ -145,4 +148,7 @@ export const eucJp: Codec = {
   labels: ["cseucpkdfmtjapanese", "x-euc-jp"],
   encode: eucJpEncode,
   decode: eucJpDecode,
+  detect(input) {
+    return scoreJapanese(input, eucJpDecode);
+  },
 };

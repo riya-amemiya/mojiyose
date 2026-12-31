@@ -38,12 +38,24 @@ describe("known byte sequences", () => {
     expect(Array.from(shiftJisEncode("亜"))).toEqual([0x88, 0x9f]);
   });
 
+  it("encodes U+6F3E with a lead byte above 0x9F as 0xE0 0x40", () => {
+    expect(Array.from(shiftJisEncode("\u6f3e"))).toEqual([0xe0, 0x40]);
+  });
+
   it("encodes half-width katakana ｱ as the single byte 0xB1", () => {
     expect(Array.from(shiftJisEncode("ｱ"))).toEqual([0xb1]);
   });
 
   it("maps U+00A5 to 0x5C and U+203E to 0x7E", () => {
     expect(Array.from(shiftJisEncode("¥‾"))).toEqual([0x5c, 0x7e]);
+  });
+
+  it("encodes U+2212 as the full-width hyphen-minus", () => {
+    expect(Array.from(shiftJisEncode("\u2212"))).toEqual([0x81, 0x7c]);
+  });
+
+  it("decodes end-user-defined characters to the Private Use Area", () => {
+    expect(shiftJisDecode(Uint8Array.of(0xf0, 0x40))).toBe("\ue000");
   });
 
   it("leaves ASCII untouched", () => {
@@ -91,6 +103,18 @@ describe("long input", () => {
 });
 
 describe("malformed Shift_JIS input", () => {
+  const cases: [name: string, bytes: number[], expected: string][] = [
+    ["a byte that starts no character", [0xa0, 0xff], "\ufffd\ufffd"],
+    ["an invalid trail byte", [0x82, 0xfd], "\ufffd"],
+    ["an unmapped pointer", [0x85, 0x40], "\ufffd@"],
+    ["a pointer past the index", [0xfc, 0xfc], "\ufffd"],
+  ];
+  for (const [name, bytes, expected] of cases) {
+    it(`replaces ${name} with U+FFFD`, () => {
+      expect(shiftJisDecode(Uint8Array.from(bytes))).toBe(expected);
+    });
+  }
+
   it("replaces a dangling lead byte with U+FFFD", () => {
     expect(shiftJisDecode(Uint8Array.of(0x82))).toBe("�");
   });

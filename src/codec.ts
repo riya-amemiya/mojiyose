@@ -20,9 +20,14 @@ export interface EncodeOptions {
   onUnmappable?: OnUnmappable;
 }
 
+/** Controls how a decoder handles bytes that are not valid in the source. */
 export type OnMalformed = "replace" | "throw";
 
 export interface DecodeOptions {
+  /**
+   * Behaviour for bytes that are not valid in the source encoding.
+   * "replace" (the default) emits U+FFFD; "throw" raises an error.
+   */
   onMalformed?: OnMalformed;
 }
 
@@ -30,11 +35,18 @@ export interface DecodeOptions {
 export interface Codec {
   /** The lookup name, e.g. `"shift_jis"`. Its lower case is the registry key. */
   readonly name: string;
+  /** Other names that resolve to this codec, ignoring case. */
   readonly labels?: readonly string[];
   /** Encodes a string into bytes in this encoding. */
   encode(text: string, options?: EncodeOptions): Uint8Array<ArrayBuffer>;
   /** Decodes bytes in this encoding into a string. */
   decode(input: Uint8Array, options?: DecodeOptions): string;
+  /**
+   * Scores how well `input` fits this encoding, from 0 (not at all) to 1. For
+   * bytes that are not non-ASCII UTF-8, the top-level `detect` reports the
+   * registered codec with the highest score.
+   */
+  detect?(input: Uint8Array): number;
 }
 
 const registry = new Map<string, Codec>();
@@ -66,9 +78,13 @@ export function getCodec(name: string): Codec | undefined {
   return registry.get(key) ?? registry.get(labels.get(key) ?? key);
 }
 
+export function registeredCodecs(): Codec[] {
+  return [...registry.values()];
+}
+
 /** Returns the names of every currently registered codec. */
 export function listCodecs(): string[] {
-  return Array.from(registry.values(), (codec) => codec.name);
+  return registeredCodecs().map((codec) => codec.name);
 }
 
 /**

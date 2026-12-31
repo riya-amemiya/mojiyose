@@ -46,6 +46,10 @@ describe("known byte sequences", () => {
     expect(Array.from(eucJpEncode("¥‾"))).toEqual([0x5c, 0x7e]);
   });
 
+  it("encodes U+2212 as the full-width hyphen-minus", () => {
+    expect(Array.from(eucJpEncode("\u2212"))).toEqual([0xa1, 0xdd]);
+  });
+
   it("leaves ASCII untouched", () => {
     expect(Array.from(eucJpEncode("Hello"))).toEqual([
       0x48, 0x65, 0x6c, 0x6c, 0x6f,
@@ -90,6 +94,19 @@ describe("unmappable characters", () => {
 });
 
 describe("malformed input", () => {
+  const cases: [name: string, bytes: number[], expected: string][] = [
+    ["a byte that starts no character", [0x80, 0xff], "\ufffd\ufffd"],
+    ["an invalid half-width katakana byte", [0x8e, 0xe0], "\ufffd"],
+    ["an invalid trail byte", [0xa1, 0xff], "\ufffd"],
+    ["an unmapped jis0208 pointer", [0xa9, 0xa1], "\ufffd"],
+    ["a jis0212 pointer past the index", [0x8f, 0xfe, 0xfe], "\ufffd"],
+  ];
+  for (const [name, bytes, expected] of cases) {
+    it(`replaces ${name} with U+FFFD`, () => {
+      expect(eucJpDecode(Uint8Array.from(bytes))).toBe(expected);
+    });
+  }
+
   it("replaces a dangling lead byte with U+FFFD", () => {
     expect(eucJpDecode(Uint8Array.of(0xa1))).toBe("�");
   });

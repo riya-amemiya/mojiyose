@@ -5,8 +5,8 @@ pull request.
 
 ## Setup
 
-This repository uses [Bun](https://bun.sh). The `engines` field requires
-Node.js 18 or later.
+This repository uses [Bun](https://bun.sh) and Node.js. The `engines` field
+requires Node.js 22 or later, and Vite+ needs 22.18 or later in the 22 line.
 
 ```sh
 bun install
@@ -23,8 +23,9 @@ bun run check
 bun run build
 ```
 
-`bun run check` checks formatting, lint rules and types. `bun run format`
-rewrites files with the Vite+ formatter.
+`bun run test` fails when coverage of `src/` drops below 100%. `bun run check`
+checks formatting, lint rules and types. `bun run format` rewrites files with
+the Vite+ formatter.
 
 ## Encoding tables
 
