@@ -19,6 +19,9 @@ generation.
 
 - Continue until the goal the maintainer named exists. A merged pull request, a
   tag or an earlier release on the way to that goal is not the end.
+- Answer and act on the subject the maintainer raised. Do not replace it with a
+  question or a task about something else, such as cleaning up a side effect of
+  your own work.
 - Fix known gaps before the release they affect. Do not list them as work for a
   later version.
 - When a step cannot run in the current environment, run it on a machine the
