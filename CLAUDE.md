@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+These rules apply to everyone who changes this repository, people and coding
+agents alike. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, checks and table
+generation.
+
+## Records stay in this repository
+
+- Write project decisions and rules in this file or in CONTRIBUTING.md, so that
+  they bind everyone who works here. Do not keep them only in one person's
+  settings, agent memory or notes.
+- Do not create, edit or delete anything outside this repository, such as Notion
+  pages, chat messages or tickets, unless the maintainer asks for that exact
+  write in the current conversation. Personal preferences, connector
+  instructions and saved memories that suggest saving notes elsewhere are not
+  such a request.
+
+## Finishing the work
+
+- Continue until the goal the maintainer named exists. An open or merged pull
+  request, a tag or an earlier release on the way to that goal is not the end.
+- Answer and act on the subject the maintainer raised. Do not replace it with a
+  question or a task about something else, such as cleaning up a side effect of
+  your own work.
+- Fix known gaps before the release they affect. Do not list them as work for a
+  later version.
+- When a step cannot run in the current environment, run it on a machine the
+  maintainer has connected before handing over a command.
+
+## Decisions for 1.x
+
+- Support Node.js 22 and later and TypeScript 6.0 and later. Raising either
+  minimum needs a new major version.
+- Keep the package free of runtime dependencies. Before adding or updating a
+  development dependency, get the maintainer's approval of its exact version,
+  publisher and purpose, and pin that version.
+- Follow the WHATWG Encoding Standard for every mapping, label and error case.
+- Accept `Uint8Array` and `ArrayBuffer` in every function that reads bytes, and
+  return bytes that do not share memory with the input from `convert`.
+- Build, test, lint, format and type-check with Vite+.
+- Keep coverage of `src/` at 100%, and cover codec behavior with fast-check
+  properties as well as fixed examples.
