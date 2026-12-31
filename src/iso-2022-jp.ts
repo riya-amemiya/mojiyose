@@ -6,6 +6,7 @@
 // reuses the shared jis0208 index; the only table this module adds is the small
 // one that maps half-width katakana to full-width when encoding.
 import { unpackUint16Table } from "./base64";
+import { toBytes } from "./bytes";
 import type {
   Codec,
   DecodeOptions,
@@ -46,19 +47,20 @@ const ESCAPE = 6;
  * `onMalformed` is "throw".
  */
 export function iso2022JpDecode(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   options: DecodeOptions = {},
 ): string {
+  const bytes = toBytes(input);
   const jis0208 = jis0208DecodeIndex();
   const units = createTextWriter("ISO-2022-JP", options);
-  // `prepend` holds bytes pushed back for reprocessing, read before `input`.
+  // `prepend` holds bytes pushed back for reprocessing, read before `bytes`.
   const prepend: number[] = [];
   let i = 0;
   const next = (): number => {
     if (prepend.length > 0) {
       return prepend.shift() as number;
     }
-    return i < input.length ? input[i++] : EOF;
+    return i < bytes.length ? bytes[i++] : EOF;
   };
 
   let state = ASCII;
@@ -145,7 +147,7 @@ export function iso2022JpDecode(
         } else if (byte >= 0x21 && byte <= 0x7e) {
           state = LEAD;
           const pointer = (lead - 0x21) * 94 + byte - 0x21;
-          const codePoint = pointer < jis0208.length ? jis0208[pointer] : 0;
+          const codePoint = jis0208[pointer];
           if (codePoint === 0) {
             units.malformed();
           } else {
@@ -296,10 +298,28 @@ export function iso2022JpEncode(
   return out.finish();
 }
 
+const JAPANESE_ESCAPES = [
+  [0x24, 0x40],
+  [0x24, 0x42],
+  [0x28, 0x49],
+  [0x28, 0x4a],
+];
+
 /** ISO-2022-JP (JIS X 0208) per the WHATWG Encoding Standard. */
 export const iso2022Jp: Codec = {
   name: "iso-2022-jp",
   labels: ["csiso2022jp"],
   encode: iso2022JpEncode,
   decode: iso2022JpDecode,
+  detect(input) {
+    const hasJapaneseEscape = input.some(
+      (byte, i) =>
+        byte === 0x1b &&
+        JAPANESE_ESCAPES.some(
+          ([intermediate, final]) =>
+            input[i + 1] === intermediate && input[i + 2] === final,
+        ),
+    );
+    return hasJapaneseEscape && input.every((byte) => byte <= 0x7f) ? 1 : 0;
+  },
 };

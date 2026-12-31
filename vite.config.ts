@@ -12,6 +12,13 @@ export default defineConfig({
     sourcemap: true,
     treeshake: true,
   },
+  test: {
+    coverage: {
+      provider: "v8",
+      include: ["src/**"],
+      thresholds: { 100: true },
+    },
+  },
   lint: {
     options: {
       typeAware: true,

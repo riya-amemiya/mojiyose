@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   addUtf8Bom,
+  type Codec,
   convert,
   decode,
   detect,
@@ -107,7 +108,9 @@ describe("onMalformed", () => {
 
   it('makes decode throw when it is "throw"', () => {
     for (const from of ["utf-8", "utf-8-bom", "shift_jis"]) {
-      expect(() => decode(malformed, from, { onMalformed: "throw" })).toThrow();
+      expect(() => decode(malformed, from, { onMalformed: "throw" })).toThrow(
+        /Cannot decode the input as/,
+      );
     }
   });
 
@@ -125,6 +128,30 @@ describe("onMalformed", () => {
     expect(convert(utf8, "utf-8", "utf-8", { onMalformed: "throw" })).toEqual(
       utf8,
     );
+  });
+});
+
+describe("ArrayBuffer input", () => {
+  it("is accepted wherever bytes are read", () => {
+    expect(decode(sjis.buffer, "shift_jis")).toBe(text);
+    expect(convert(sjis.buffer, "shift_jis", "utf-8")).toEqual(utf8);
+    expect(detect(sjis.buffer)).toBe("shift_jis");
+    expect(hasUtf8Bom(utf8Bom.buffer)).toBe(true);
+    expect(removeUtf8Bom(utf8Bom.buffer)).toEqual(utf8);
+    expect(addUtf8Bom(utf8.slice().buffer)).toEqual(utf8Bom);
+  });
+});
+
+describe("a custom codec named like a built-in", () => {
+  const upperCase: Codec = {
+    name: "utf-8",
+    encode: (input) => encode(input.toUpperCase(), "utf-8-bom").slice(3),
+    decode: (input) => decode(input, "utf-8-bom"),
+  };
+
+  it("is used by convert", () => {
+    const input = new TextEncoder().encode("abc");
+    expect(decode(convert(input, "utf-8-bom", upperCase), "utf-8")).toBe("ABC");
   });
 });
 

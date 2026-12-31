@@ -1,8 +1,10 @@
 // Shift_JIS codec implemented to the WHATWG Encoding Standard, with both
 // directions driven by the shared jis0208 index in `jis0208.ts`.
 // https://encoding.spec.whatwg.org/#shift_jis-decoder
+import { toBytes } from "./bytes";
 import type { Codec, DecodeOptions, EncodeOptions } from "./codec";
 import { createTextWriter } from "./decode-util";
+import { scoreJapanese } from "./detect-util";
 import { createByteWriter } from "./encode-util";
 import { jis0208DecodeIndex, jis0208ShiftJisEncodeMap } from "./jis0208";
 
@@ -12,15 +14,16 @@ import { jis0208DecodeIndex, jis0208ShiftJisEncodeMap } from "./jis0208";
  * unless `onMalformed` is "throw".
  */
 export function shiftJisDecode(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   options: DecodeOptions = {},
 ): string {
+  const bytes = toBytes(input);
   const decodeIndex = jis0208DecodeIndex();
   // Every output is in the BMP, so each is a single UTF-16 code unit.
   const units = createTextWriter("Shift_JIS", options);
   let lead = 0;
-  for (let i = 0; i < input.length; i++) {
-    const byte = input[i];
+  for (let i = 0; i < bytes.length; i++) {
+    const byte = bytes[i];
     if (lead !== 0) {
       const currentLead = lead;
       lead = 0;
@@ -137,4 +140,7 @@ export const shiftJis: Codec = {
   ],
   encode: shiftJisEncode,
   decode: shiftJisDecode,
+  detect(input) {
+    return scoreJapanese(input, shiftJisDecode);
+  },
 };

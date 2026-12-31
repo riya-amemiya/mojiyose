@@ -1,3 +1,4 @@
+import { toBytes } from "./bytes";
 import {
   type Codec,
   type DecodeOptions,
@@ -7,6 +8,7 @@ import {
   type OnMalformed,
   type OnUnmappable,
   registerCodec,
+  registeredCodecs,
   resolveCodec,
 } from "./codec";
 import { shiftJis, shiftJisDecode, shiftJisEncode } from "./shift-jis";
@@ -57,16 +59,16 @@ export type Encoding = "shift_jis" | "utf-8" | "utf-8-bom";
 export type EncodingInput = Encoding | (string & {}) | Codec;
 
 function isUtf8Family(codec: Codec): boolean {
-  return codec.name === "utf-8" || codec.name === "utf-8-bom";
+  return codec === utf8 || codec === utf8Bom;
 }
 
 /** Decodes bytes in the given encoding into a string. */
 export function decode(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   from: EncodingInput,
   options: DecodeOptions = {},
 ): string {
-  return resolveCodec(from).decode(input, options);
+  return resolveCodec(from).decode(toBytes(input), options);
 }
 
 /** Encodes a string into bytes in the given encoding. */
@@ -87,42 +89,58 @@ export function encode(
  * not valid UTF-8, unless `onMalformed` is "throw".
  */
 export function convert(
-  input: Uint8Array,
+  input: Uint8Array | ArrayBufferLike,
   from: EncodingInput,
   to: EncodingInput,
   options: DecodeOptions & EncodeOptions = {},
 ): Uint8Array<ArrayBuffer> {
+  const bytes = toBytes(input);
   const fromCodec = resolveCodec(from);
   const toCodec = resolveCodec(to);
   if (isUtf8Family(fromCodec) && isUtf8Family(toCodec)) {
     if (options.onMalformed === "throw") {
-      fromCodec.decode(input, options);
+      fromCodec.decode(bytes, options);
     }
-    const body = removeUtf8Bom(input);
-    return toCodec.name === "utf-8-bom" && !hasUtf8Bom(body)
+    const body = removeUtf8Bom(bytes);
+    return toCodec === utf8Bom && !hasUtf8Bom(body)
       ? prependUtf8Bom(body)
       : new Uint8Array(body);
   }
-  return toCodec.encode(fromCodec.decode(input, options), options);
+  return toCodec.encode(fromCodec.decode(bytes, options), options);
+}
+
+function isValidUtf8(input: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(input);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Best-effort detection of the encoding of `input`, limited to the three
- * encodings registered by default.
+ * Best-effort detection of the encoding of `input` among the registered codecs.
+ * Returns the name of the codec.
  *
- * A leading BOM is reported as `"utf-8-bom"`. Otherwise the bytes are checked
- * for valid UTF-8 and reported as `"utf-8"` when they pass. Any remaining byte
- * sequence is assumed to be `"shift_jis"`. Pure ASCII is valid UTF-8 and is
- * reported as `"utf-8"`.
+ * A leading BOM is reported as `"utf-8-bom"`, and valid UTF-8 with non-ASCII
+ * characters as `"utf-8"`. Otherwise the registered codec whose own `detect`
+ * scores the bytes highest is reported. When no codec claims the bytes, ASCII is
+ * reported as `"utf-8"` and anything else as `"shift_jis"`.
  */
-export function detect(input: Uint8Array): Encoding {
-  if (hasUtf8Bom(input)) {
-    return "utf-8-bom";
+export function detect(input: Uint8Array | ArrayBufferLike): string {
+  const bytes = toBytes(input);
+  if (hasUtf8Bom(bytes)) {
+    return utf8Bom.name;
   }
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(input);
-    return "utf-8";
-  } catch {
-    return "shift_jis";
+  const validUtf8 = isValidUtf8(bytes);
+  if (validUtf8 && bytes.some((byte) => byte > 0x7f)) {
+    return utf8.name;
   }
+  return registeredCodecs().reduce(
+    (best, codec) => {
+      const score = codec.detect?.(bytes) ?? 0;
+      return score > best.score ? { name: codec.name, score } : best;
+    },
+    { name: validUtf8 ? utf8.name : shiftJis.name, score: 0 },
+  ).name;
 }

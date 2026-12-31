@@ -3,7 +3,7 @@
 A tiny, dependency-free TypeScript library that converts byte sequences between
 Japanese legacy encodings and UTF-8.
 
-The base import handles Shift_JIS, UTF-8, and UTF-8 without a byte order mark.
+The base import handles Shift_JIS and UTF-8 with or without a byte order mark.
 EUC-JP and ISO-2022-JP ship as separate imports so the default bundle never
 pays for codecs it does not use, and any number of further encodings can be
 added through the same plugin model.
@@ -22,7 +22,8 @@ the tables it needs.
 npm install mojiyose
 ```
 
-The type declarations support TypeScript 6.0 and later.
+mojiyose runs in browsers and in Node.js 22 and later. The type declarations
+support TypeScript 6.0 and later.
 
 ## Encodings
 
@@ -69,8 +70,9 @@ const text = decode(shiftJisBytes, "shift_jis");
 const bytes = encode("日本語", "shift_jis");
 ```
 
-`convert`, `decode`, and `encode` all operate on `Uint8Array`, so they work the
-same in Node.js and the browser.
+Every function that reads bytes takes a `Uint8Array` or an `ArrayBuffer`, and
+every function that returns bytes returns a `Uint8Array`, so they work the same
+in Node.js and the browser.
 
 ## Extra encodings
 
@@ -104,8 +106,10 @@ codecs stay tree-shakeable. Each module also exports its lower-level functions:
 
 ### Writing a codec
 
-A `Codec` is a name plus the two directions, with optional `labels` for other
-names, so a custom encoding is just an object:
+A `Codec` is a name plus the two directions, so a custom encoding is just an
+object. `labels` and `detect` are optional: `labels` lists other names, and
+`detect` returns a score from 0 to 1 that lets the top-level `detect` report the
+encoding:
 
 ```ts
 import { type Codec, registerCodec } from "mojiyose";
@@ -119,6 +123,9 @@ const myCodec: Codec = {
   decode(input, options) {
     /* Uint8Array -> string */
   },
+  detect(input) {
+    /* Uint8Array -> number */
+  },
 };
 
 registerCodec(myCodec);
@@ -131,16 +138,16 @@ under a name or label, and `listCodecs()` lists the registered names.
 
 ### `convert(input, from, to, options?)`
 
-Converts `input` (`Uint8Array`) from the `from` encoding to the `to` encoding
-and returns a new `Uint8Array` that never shares memory with `input`.
+Converts `input` from the `from` encoding to the `to` encoding and returns a new
+`Uint8Array` that never shares memory with `input`.
 Conversions between the two UTF-8 forms only add or remove the BOM and leave the
 remaining bytes untouched, so they are lossless even when the input is not valid
 UTF-8. `options` takes both `onMalformed` and `onUnmappable`, described below.
 
 ### `decode(input, from, options?)`
 
-Decodes a `Uint8Array` in the `from` encoding into a string. A leading BOM is
-ignored for both UTF-8 forms.
+Decodes bytes in the `from` encoding into a string. A leading BOM is ignored for
+both UTF-8 forms.
 
 ### `encode(text, to, options?)`
 
@@ -148,16 +155,27 @@ Encodes a string into a `Uint8Array` in the `to` encoding.
 
 ### `detect(input)`
 
-Best-effort detection limited to these three encodings. A leading BOM is
-reported as `"utf-8-bom"`; otherwise valid UTF-8 is reported as `"utf-8"`, and
-any remaining byte sequence is assumed to be `"shift_jis"`. Pure ASCII is valid
-UTF-8 and is reported as `"utf-8"`.
+Best-effort detection among the registered codecs. It returns the name of one,
+so the result can be passed to `decode` or `convert`:
 
 ```ts
-import { detect } from "mojiyose";
+import { detect, registerCodec } from "mojiyose";
+import { eucJp } from "mojiyose/euc-jp";
+import { iso2022Jp } from "mojiyose/iso-2022-jp";
 
-detect(bytes); // "shift_jis" | "utf-8" | "utf-8-bom"
+detect(bytes); // "shift_jis", "utf-8" or "utf-8-bom"
+
+registerCodec(eucJp);
+registerCodec(iso2022Jp);
+detect(bytes); // also "euc-jp" or "iso-2022-jp"
 ```
+
+A leading BOM is reported as `"utf-8-bom"`, and valid UTF-8 with non-ASCII
+characters as `"utf-8"`. ISO-2022-JP is recognized by its escape sequences.
+Shift_JIS and EUC-JP are told apart by how plausible the text is in each, so a
+few bytes that are valid in both, such as a short run of half-width katakana in
+Shift_JIS, can be reported as the wrong one. When no codec fits, ASCII is
+reported as `"utf-8"` and anything else as `"shift_jis"`.
 
 ### BOM helpers
 
