@@ -35,11 +35,15 @@ generation.
   Release is published. A tag and release notes alone are not a release.
 - When one of the three is missing, say which one and why before calling
   anything released.
-- Publish to npm only through `.github/workflows/publish-npm.yml`, which uses
+- Publish to npm only through `.github/workflows/npm-publish.yml`, which uses
   trusted publishing. Do not run `npm publish` on a machine, and do not ask the
   maintainer for an npm login, a token or two-factor authentication.
-- Before choosing how to release or automate something, read how the maintainer's
-  other repositories do it and do it the same way.
+- Keep that workflow the same as `npm-publish-main.yml` in
+  [riya-amemiya/UMT](https://github.com/riya-amemiya/UMT), apart from what only a
+  repository with several packages needs.
+- Before releasing or automating something, read how the maintainer's repository
+  that publishes to the same registry does it. For npm that is UMT. Do not guess
+  from a repository's name, and do not read ones that publish elsewhere.
 
 ## Decisions for 1.x
 
