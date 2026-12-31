@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   iso2022Jp,
   iso2022JpDecode,
@@ -51,6 +51,18 @@ describe("known byte sequences", () => {
     ]);
   });
 
+  it("encodes half-width katakana as full-width", () => {
+    expect(Array.from(iso2022JpEncode("\uff71"))).toEqual([
+      0x1b, 0x24, 0x42, 0x25, 0x22, 0x1b, 0x28, 0x42,
+    ]);
+  });
+
+  it("encodes a half-width voiced mark as its own full-width mark", () => {
+    expect(iso2022JpDecode(iso2022JpEncode("\uff8a\uff9f"))).toBe(
+      "\u30cf\u309c",
+    );
+  });
+
   it("leaves pure ASCII untouched", () => {
     expect(Array.from(iso2022JpEncode("Hello"))).toEqual([
       0x48, 0x65, 0x6c, 0x6c, 0x6f,
@@ -64,8 +76,8 @@ describe("known byte sequences", () => {
 });
 
 describe("characters the encoder cannot represent", () => {
-  it("replaces half-width katakana with ? by default", () => {
-    expect(Array.from(iso2022JpEncode("ｱ"))).toEqual([0x3f]);
+  it("replaces them with ? by default", () => {
+    expect(Array.from(iso2022JpEncode("\u{1f600}"))).toEqual([0x3f]);
   });
 
   it('throws when onUnmappable is "throw"', () => {
@@ -80,6 +92,43 @@ describe("characters the encoder cannot represent", () => {
     const bytes = iso2022JpEncode("漢\u{1f600}");
     expect(iso2022JpDecode(bytes)).toBe("漢?");
     expect(new TextDecoder("iso-2022-jp").decode(bytes)).toBe("漢?");
+  });
+
+  it("encodes the string returned by an onUnmappable function", () => {
+    const bytes = iso2022JpEncode("\u6f22\u301c\u6f22", {
+      onUnmappable: () => "\uff5e",
+    });
+    expect(iso2022JpDecode(bytes, { onMalformed: "throw" })).toBe(
+      "\u6f22\uff5e\u6f22",
+    );
+  });
+
+  it("drops the character when an onUnmappable function returns an empty string", () => {
+    const bytes = iso2022JpEncode("\u6f22\u001b\u6f22", {
+      onUnmappable: () => "",
+    });
+    expect(iso2022JpDecode(bytes, { onMalformed: "throw" })).toBe(
+      "\u6f22\u6f22",
+    );
+  });
+
+  it("replaces unmappable characters of the returned string with ?", () => {
+    const bytes = iso2022JpEncode("\u{1f600}", {
+      onUnmappable: (character) => `[${character}]`,
+    });
+    expect(iso2022JpDecode(bytes)).toBe("[?]");
+  });
+});
+
+describe("malformed input", () => {
+  it("replaces an unknown escape sequence with U+FFFD", () => {
+    expect(iso2022JpDecode(Uint8Array.of(0x1b, 0x41))).toBe("\ufffdA");
+  });
+
+  it('throws when onMalformed is "throw"', () => {
+    expect(() =>
+      iso2022JpDecode(Uint8Array.of(0x1b, 0x41), { onMalformed: "throw" }),
+    ).toThrow(/Cannot decode/);
   });
 });
 

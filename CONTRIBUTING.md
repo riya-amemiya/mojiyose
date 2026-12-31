@@ -14,20 +14,23 @@ bun install
 
 ## Checks
 
+These scripts run the toolchain of [Vite+](https://viteplus.dev), configured in
+`vite.config.ts`.
+
 ```sh
 bun run test
-bun run lint
-bun run typecheck
+bun run check
 bun run build
 ```
 
-`bun run format` rewrites files with Biome.
+`bun run check` checks formatting, lint rules and types. `bun run format`
+rewrites files with the Vite+ formatter.
 
 ## Encoding tables
 
-`src/jis0208-table.ts` and `src/jis0212-table.ts` are generated from the WHATWG
-index files under `scripts/`. Do not edit the generated modules by hand. After
-changing an index file, regenerate with:
+The `src/*-table.ts` modules are generated from the WHATWG index files under
+`scripts/`. Do not edit the generated modules by hand. After changing an index
+file, regenerate with:
 
 ```sh
 bun run generate:table

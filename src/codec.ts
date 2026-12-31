@@ -4,45 +4,71 @@
 // so the base bundle stays limited to what `index.ts` registers by default.
 
 /** Controls how an encoder handles characters the target cannot represent. */
-export type OnUnmappable = "replace" | "throw";
+export type OnUnmappable =
+  | "replace"
+  | "throw"
+  | ((character: string) => string);
 
 export interface EncodeOptions {
   /**
    * Behaviour for a character with no mapping in the target encoding.
-   * "replace" (the default) emits "?" (0x3F); "throw" raises an error.
+   * "replace" (the default) emits "?" (0x3F); "throw" raises an error; a
+   * function returns the string to encode in place of the character, and any
+   * character of that string with no mapping becomes "?".
    * Ignored by encodings, such as UTF-8, that can represent every character.
    */
   onUnmappable?: OnUnmappable;
 }
 
+export type OnMalformed = "replace" | "throw";
+
+export interface DecodeOptions {
+  onMalformed?: OnMalformed;
+}
+
 /** A reversible mapping between a string and bytes in one encoding. */
 export interface Codec {
-  /** The lookup name, e.g. `"shift_jis"`. Used as the registry key. */
+  /** The lookup name, e.g. `"shift_jis"`. Its lower case is the registry key. */
   readonly name: string;
+  readonly labels?: readonly string[];
   /** Encodes a string into bytes in this encoding. */
-  encode(text: string, options?: EncodeOptions): Uint8Array;
+  encode(text: string, options?: EncodeOptions): Uint8Array<ArrayBuffer>;
   /** Decodes bytes in this encoding into a string. */
-  decode(input: Uint8Array): string;
+  decode(input: Uint8Array, options?: DecodeOptions): string;
 }
 
 const registry = new Map<string, Codec>();
+const labels = new Map<string, string>();
 
-/**
- * Registers a codec so it can be referenced by name in `convert`, `encode` and
- * `decode`. Re-registering a name replaces the previous codec.
- */
-export function registerCodec(codec: Codec): void {
-  registry.set(codec.name, codec);
+function normalizeLabel(label: string): string {
+  return label.trim().toLowerCase();
 }
 
-/** Returns the codec registered under `name`, or `undefined` if none is. */
+/**
+ * Registers a codec so it can be referenced by its name or any of its labels in
+ * `convert`, `encode` and `decode`. Re-registering a name replaces the previous
+ * codec.
+ */
+export function registerCodec(codec: Codec): void {
+  const key = normalizeLabel(codec.name);
+  registry.set(key, codec);
+  for (const label of codec.labels ?? []) {
+    labels.set(normalizeLabel(label), key);
+  }
+}
+
+/**
+ * Returns the codec registered under the name or label `name`, ignoring case
+ * and surrounding whitespace, or `undefined` if none is.
+ */
 export function getCodec(name: string): Codec | undefined {
-  return registry.get(name);
+  const key = normalizeLabel(name);
+  return registry.get(key) ?? registry.get(labels.get(key) ?? key);
 }
 
 /** Returns the names of every currently registered codec. */
 export function listCodecs(): string[] {
-  return [...registry.keys()];
+  return Array.from(registry.values(), (codec) => codec.name);
 }
 
 /**
@@ -54,7 +80,7 @@ export function resolveCodec(encoding: string | Codec): Codec {
   if (typeof encoding !== "string") {
     return encoding;
   }
-  const codec = registry.get(encoding);
+  const codec = getCodec(encoding);
   if (codec === undefined) {
     throw new Error(
       `Unknown encoding "${encoding}". Register its codec with registerCodec(), ` +

@@ -19,6 +19,11 @@ interface IndexSpec {
 const indexes: IndexSpec[] = [
   { source: "jis0208", output: "jis0208-table.ts", constant: "JIS0208" },
   { source: "jis0212", output: "jis0212-table.ts", constant: "JIS0212" },
+  {
+    source: "iso-2022-jp-katakana",
+    output: "iso-2022-jp-katakana-table.ts",
+    constant: "ISO_2022_JP_KATAKANA",
+  },
 ];
 
 function buildTable(spec: IndexSpec): void {
