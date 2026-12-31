@@ -35,12 +35,17 @@ generation.
   Release is published. A tag and release notes alone are not a release.
 - When one of the three is missing, say which one and why before calling
   anything released.
-- Publish to npm only through `.github/workflows/npm-publish.yml`, which uses
-  trusted publishing. Do not run `npm publish` on a machine, and do not ask the
-  maintainer for an npm login, a token or two-factor authentication.
+- Publish to npm only through `.github/workflows/npm-publish.yml`. It stages the
+  version with trusted publishing and `npm stage publish`, and the version goes
+  live when the maintainer approves it on npmjs.com. Do not run `npm publish` on
+  a machine, and do not ask the maintainer for an npm login or a token.
+- Leave `npm publish` unchecked in the allowed actions of the trusted publisher.
 - Keep that workflow the same as `npm-publish-main.yml` in
-  [riya-amemiya/UMT](https://github.com/riya-amemiya/UMT), apart from what only a
-  repository with several packages needs.
+  [riya-amemiya/UMT](https://github.com/riya-amemiya/UMT), apart from staging and
+  what only a repository with several packages needs.
+- Do not ask the maintainer to turn on a setting that its vendor advises against.
+  When a step carries a security risk, name the risk in the same message that
+  asks for the step, and use the safer way when there is one.
 - Before releasing or automating something, read how the maintainer's repository
   that publishes to the same registry does it. For npm that is UMT. Do not guess
   from a repository's name, and do not read ones that publish elsewhere.

@@ -34,5 +34,5 @@ jobs:
         run: bun run check
       - name: Test
         run: bun run test
-      - name: Publish mojiyose to npm
-        run: npm publish --provenance
+      - name: Stage mojiyose on npm
+        run: npm stage publish --provenance
