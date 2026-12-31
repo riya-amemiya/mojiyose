@@ -22,10 +22,28 @@ generation.
 - Answer and act on the subject the maintainer raised. Do not replace it with a
   question or a task about something else, such as cleaning up a side effect of
   your own work.
+- Reply with what the maintainer asked for. Do not hand over commits, links or
+  reports they did not ask for.
 - Fix known gaps before the release they affect. Do not list them as work for a
   later version.
 - When a step cannot run in the current environment, run it on a machine the
   maintainer has connected before handing over a command.
+
+## Releases
+
+- A release is finished when the version is on npm, its tag exists and its GitHub
+  Release is published. A tag and release notes alone are not a release.
+- When one of the three is missing, say which one and why before calling
+  anything released.
+- Publish to npm only through `.github/workflows/npm-publish.yml`, which uses
+  trusted publishing. Do not run `npm publish` on a machine, and do not ask the
+  maintainer for an npm login, a token or two-factor authentication.
+- Keep that workflow the same as `npm-publish-main.yml` in
+  [riya-amemiya/UMT](https://github.com/riya-amemiya/UMT), apart from what only a
+  repository with several packages needs.
+- Before releasing or automating something, read how the maintainer's repository
+  that publishes to the same registry does it. For npm that is UMT. Do not guess
+  from a repository's name, and do not read ones that publish elsewhere.
 
 ## Decisions for 1.x
 
