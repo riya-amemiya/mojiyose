@@ -22,10 +22,20 @@ generation.
 - Answer and act on the subject the maintainer raised. Do not replace it with a
   question or a task about something else, such as cleaning up a side effect of
   your own work.
+- Reply with what the maintainer asked for. Do not hand over commits, links or
+  reports they did not ask for.
 - Fix known gaps before the release they affect. Do not list them as work for a
   later version.
 - When a step cannot run in the current environment, run it on a machine the
   maintainer has connected before handing over a command.
+
+## Releases
+
+- A release is finished when the version is on npm, its tag exists and its GitHub
+  Release is published. A tag and release notes alone are not a release.
+- When one of the three is missing, say which one and why before calling
+  anything released.
+- Publish to npm from the tagged commit, not from a working copy.
 
 ## Decisions for 1.x
 
