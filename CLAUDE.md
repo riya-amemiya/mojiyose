@@ -17,8 +17,8 @@ generation.
 
 ## Finishing the work
 
-- Continue until the goal the maintainer named exists. A merged pull request, a
-  tag or an earlier release on the way to that goal is not the end.
+- Continue until the goal the maintainer named exists. An open or merged pull
+  request, a tag or an earlier release on the way to that goal is not the end.
 - Answer and act on the subject the maintainer raised. Do not replace it with a
   question or a task about something else, such as cleaning up a side effect of
   your own work.
