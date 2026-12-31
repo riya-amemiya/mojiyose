@@ -35,7 +35,11 @@ generation.
   Release is published. A tag and release notes alone are not a release.
 - When one of the three is missing, say which one and why before calling
   anything released.
-- Publish to npm from the tagged commit, not from a working copy.
+- Publish to npm only through `.github/workflows/publish-npm.yml`, which uses
+  trusted publishing. Do not run `npm publish` on a machine, and do not ask the
+  maintainer for an npm login, a token or two-factor authentication.
+- Before choosing how to release or automate something, read how the maintainer's
+  other repositories do it and do it the same way.
 
 ## Decisions for 1.x
 
