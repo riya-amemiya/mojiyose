@@ -6,8 +6,9 @@
 // three-byte (0x8F) decode path; the encoder never emits jis0212, matching the
 // spec, so encoding needs jis0208 alone.
 import { unpackUint16Table } from "./base64";
-import type { Codec, EncodeOptions } from "./codec";
-import { codeUnitsToString, REPLACEMENT } from "./decode-util";
+import type { Codec, DecodeOptions, EncodeOptions } from "./codec";
+import { createTextWriter } from "./decode-util";
+import { createByteWriter } from "./encode-util";
 import { jis0208DecodeIndex, jis0208EncodeMap } from "./jis0208";
 import { JIS0212_BASE64, JIS0212_LENGTH } from "./jis0212-table";
 
@@ -19,11 +20,15 @@ function jis0212DecodeIndex(): Uint16Array {
 
 /**
  * Decodes an EUC-JP byte sequence into a string. Unmapped bytes become U+FFFD,
- * matching the WHATWG decoder's replacement mode.
+ * matching the WHATWG decoder's replacement mode, unless `onMalformed` is
+ * "throw".
  */
-export function eucJpDecode(input: Uint8Array): string {
+export function eucJpDecode(
+  input: Uint8Array,
+  options: DecodeOptions = {},
+): string {
   const jis0208 = jis0208DecodeIndex();
-  const units: number[] = [];
+  const units = createTextWriter("EUC-JP", options);
   let lead = 0;
   let jis0212 = false;
   for (let i = 0; i < input.length; i++) {
@@ -57,7 +62,11 @@ export function eucJpDecode(input: Uint8Array): string {
         // An ASCII trail byte is reprocessed as a standalone byte.
         i--;
       }
-      units.push(codePoint === 0 ? REPLACEMENT : codePoint);
+      if (codePoint === 0) {
+        units.malformed();
+      } else {
+        units.push(codePoint);
+      }
       continue;
     }
     if (byte <= 0x7f) {
@@ -69,13 +78,13 @@ export function eucJpDecode(input: Uint8Array): string {
     ) {
       lead = byte;
     } else {
-      units.push(REPLACEMENT);
+      units.malformed();
     }
   }
   if (lead !== 0) {
-    units.push(REPLACEMENT);
+    units.malformed();
   }
-  return codeUnitsToString(units);
+  return units.finish();
 }
 
 /**
@@ -85,10 +94,10 @@ export function eucJpDecode(input: Uint8Array): string {
 export function eucJpEncode(
   text: string,
   options: EncodeOptions = {},
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const encodeIndex = jis0208EncodeMap();
   const onUnmappable = options.onUnmappable ?? "replace";
-  const out: number[] = [];
+  const out = createByteWriter(text.length);
   for (const character of text) {
     let codePoint = character.codePointAt(0) as number;
     if (codePoint <= 0x7f) {
@@ -112,6 +121,12 @@ export function eucJpEncode(
     }
     const pointer = encodeIndex.get(codePoint);
     if (pointer === undefined) {
+      if (typeof onUnmappable === "function") {
+        for (const byte of eucJpEncode(onUnmappable(character))) {
+          out.push(byte);
+        }
+        continue;
+      }
       if (onUnmappable === "throw") {
         const hex = codePoint.toString(16).toUpperCase().padStart(4, "0");
         throw new Error(`Cannot encode U+${hex} in EUC-JP`);
@@ -121,12 +136,13 @@ export function eucJpEncode(
     }
     out.push(Math.floor(pointer / 94) + 0xa1, (pointer % 94) + 0xa1);
   }
-  return Uint8Array.from(out);
+  return out.finish();
 }
 
 /** EUC-JP (JIS X 0208 and JIS X 0212) per the WHATWG Encoding Standard. */
 export const eucJp: Codec = {
   name: "euc-jp",
+  labels: ["cseucpkdfmtjapanese", "x-euc-jp"],
   encode: eucJpEncode,
   decode: eucJpDecode,
 };

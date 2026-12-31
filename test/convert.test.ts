@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   addUtf8Bom,
   convert,
@@ -77,6 +77,53 @@ describe("convert", () => {
     expect(Array.from(withBom)).toEqual([0xef, 0xbb, 0xbf, ...raw]);
     expect(Array.from(convert(withBom, "utf-8-bom", "utf-8"))).toEqual(
       Array.from(raw),
+    );
+  });
+
+  for (const from of ["utf-8", "utf-8-bom"]) {
+    for (const to of ["utf-8", "utf-8-bom"]) {
+      it(`${from} to ${to} does not share memory with the input`, () => {
+        const input = from === "utf-8" ? utf8 : utf8Bom;
+        expect(convert(input, from, to).buffer).not.toBe(input.buffer);
+      });
+    }
+  }
+
+  it("keeps a second BOM without sharing memory with the input", () => {
+    const input = Uint8Array.of(0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x41);
+    const output = convert(input, "utf-8-bom", "utf-8-bom");
+    expect(Array.from(output)).toEqual([0xef, 0xbb, 0xbf, 0x41]);
+    expect(output.buffer).not.toBe(input.buffer);
+  });
+});
+
+describe("onMalformed", () => {
+  const malformed = Uint8Array.of(0x41, 0xff);
+
+  it("replaces malformed bytes with U+FFFD by default", () => {
+    expect(decode(malformed, "utf-8")).toBe("A\ufffd");
+    expect(decode(malformed, "shift_jis")).toBe("A\ufffd");
+  });
+
+  it('makes decode throw when it is "throw"', () => {
+    for (const from of ["utf-8", "utf-8-bom", "shift_jis"]) {
+      expect(() => decode(malformed, from, { onMalformed: "throw" })).toThrow();
+    }
+  });
+
+  it('makes convert throw when it is "throw"', () => {
+    expect(() =>
+      convert(malformed, "shift_jis", "utf-8", { onMalformed: "throw" }),
+    ).toThrow();
+    expect(() =>
+      convert(malformed, "utf-8", "utf-8-bom", { onMalformed: "throw" }),
+    ).toThrow();
+  });
+
+  it('accepts well-formed input when it is "throw"', () => {
+    expect(decode(utf8Bom, "utf-8-bom", { onMalformed: "throw" })).toBe(text);
+    expect(convert(utf8, "utf-8", "utf-8", { onMalformed: "throw" })).toEqual(
+      utf8,
     );
   });
 });

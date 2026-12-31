@@ -3,10 +3,31 @@
 //
 // ISO-2022-JP is stateful: escape sequences switch between ASCII, the JIS X
 // 0201 Roman set, half-width katakana (decode only) and the jis0208 plane. It
-// reuses the shared jis0208 index, so it adds no table of its own.
-import type { Codec, EncodeOptions } from "./codec";
-import { codeUnitsToString, REPLACEMENT } from "./decode-util";
+// reuses the shared jis0208 index; the only table this module adds is the small
+// one that maps half-width katakana to full-width when encoding.
+import { unpackUint16Table } from "./base64";
+import type {
+  Codec,
+  DecodeOptions,
+  EncodeOptions,
+  OnUnmappable,
+} from "./codec";
+import { createTextWriter } from "./decode-util";
+import { createByteWriter } from "./encode-util";
+import {
+  ISO_2022_JP_KATAKANA_BASE64,
+  ISO_2022_JP_KATAKANA_LENGTH,
+} from "./iso-2022-jp-katakana-table";
 import { jis0208DecodeIndex, jis0208EncodeMap } from "./jis0208";
+
+let katakanaIndex: Uint16Array | undefined;
+function iso2022JpKatakanaIndex(): Uint16Array {
+  katakanaIndex ??= unpackUint16Table(
+    ISO_2022_JP_KATAKANA_BASE64,
+    ISO_2022_JP_KATAKANA_LENGTH,
+  );
+  return katakanaIndex;
+}
 
 const EOF = -1;
 
@@ -21,11 +42,15 @@ const ESCAPE = 6;
 
 /**
  * Decodes an ISO-2022-JP byte sequence into a string. Invalid sequences and
- * unmapped pointers become U+FFFD, matching the WHATWG decoder.
+ * unmapped pointers become U+FFFD, matching the WHATWG decoder, unless
+ * `onMalformed` is "throw".
  */
-export function iso2022JpDecode(input: Uint8Array): string {
+export function iso2022JpDecode(
+  input: Uint8Array,
+  options: DecodeOptions = {},
+): string {
   const jis0208 = jis0208DecodeIndex();
-  const units: number[] = [];
+  const units = createTextWriter("ISO-2022-JP", options);
   // `prepend` holds bytes pushed back for reprocessing, read before `input`.
   const prepend: number[] = [];
   let i = 0;
@@ -56,10 +81,10 @@ export function iso2022JpDecode(input: Uint8Array): string {
           outputFlag = false;
           units.push(byte);
         } else if (byte === EOF) {
-          return codeUnitsToString(units);
+          return units.finish();
         } else {
           outputFlag = false;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case ROMAN:
@@ -80,10 +105,10 @@ export function iso2022JpDecode(input: Uint8Array): string {
           outputFlag = false;
           units.push(byte);
         } else if (byte === EOF) {
-          return codeUnitsToString(units);
+          return units.finish();
         } else {
           outputFlag = false;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case KATAKANA:
@@ -93,10 +118,10 @@ export function iso2022JpDecode(input: Uint8Array): string {
           outputFlag = false;
           units.push(0xff61 - 0x21 + byte);
         } else if (byte === EOF) {
-          return codeUnitsToString(units);
+          return units.finish();
         } else {
           outputFlag = false;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case LEAD:
@@ -107,28 +132,32 @@ export function iso2022JpDecode(input: Uint8Array): string {
           lead = byte;
           state = TRAIL;
         } else if (byte === EOF) {
-          return codeUnitsToString(units);
+          return units.finish();
         } else {
           outputFlag = false;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case TRAIL:
         if (byte === 0x1b) {
           state = ESCAPE_START;
-          units.push(REPLACEMENT);
+          units.malformed();
         } else if (byte >= 0x21 && byte <= 0x7e) {
           state = LEAD;
           const pointer = (lead - 0x21) * 94 + byte - 0x21;
           const codePoint = pointer < jis0208.length ? jis0208[pointer] : 0;
-          units.push(codePoint === 0 ? REPLACEMENT : codePoint);
+          if (codePoint === 0) {
+            units.malformed();
+          } else {
+            units.push(codePoint);
+          }
         } else if (byte === EOF) {
           // Re-read EOF in the lead-byte state, which finishes.
           state = LEAD;
-          units.push(REPLACEMENT);
+          units.malformed();
         } else {
           state = LEAD;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case ESCAPE_START:
@@ -141,7 +170,7 @@ export function iso2022JpDecode(input: Uint8Array): string {
           }
           outputFlag = false;
           state = outputState;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       case ESCAPE: {
@@ -163,7 +192,7 @@ export function iso2022JpDecode(input: Uint8Array): string {
           const seenOutput = outputFlag;
           outputFlag = true;
           if (seenOutput) {
-            units.push(REPLACEMENT);
+            units.malformed();
           }
         } else {
           // Reprocess the escape body (escapeLead, then byte) in the output state.
@@ -172,7 +201,7 @@ export function iso2022JpDecode(input: Uint8Array): string {
           );
           outputFlag = false;
           state = outputState;
-          units.push(REPLACEMENT);
+          units.malformed();
         }
         break;
       }
@@ -185,113 +214,92 @@ const ENC_ASCII = 0;
 const ENC_ROMAN = 1;
 const ENC_JIS0208 = 2;
 
+const ENC_ESCAPES = [
+  [0x1b, 0x28, 0x42],
+  [0x1b, 0x28, 0x4a],
+  [0x1b, 0x24, 0x42],
+];
+
 /**
- * Encodes a string into ISO-2022-JP bytes following the WHATWG encoder. The
- * encoder cannot represent half-width katakana (it has no katakana state), so
- * those characters are treated as unmappable. On `"replace"` the encoder first
- * returns to the ASCII state, then emits "?" (0x3F), so the output stays valid.
+ * Encodes a string into ISO-2022-JP bytes following the WHATWG encoder, which
+ * has no katakana state and so writes half-width katakana as full-width. On
+ * `"replace"` the encoder first returns to the ASCII state, then emits "?"
+ * (0x3F), so the output stays valid.
  */
 export function iso2022JpEncode(
   text: string,
   options: EncodeOptions = {},
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const encodeIndex = jis0208EncodeMap();
-  const onUnmappable = options.onUnmappable ?? "replace";
-  const out: number[] = [];
-  const codePoints: number[] = [];
-  for (const character of text) {
-    codePoints.push(character.codePointAt(0) as number);
-  }
-  let qi = 0;
-  const prepend: number[] = [];
-  const next = (): number => {
-    if (prepend.length > 0) {
-      return prepend.shift() as number;
-    }
-    return qi < codePoints.length ? codePoints[qi++] : EOF;
-  };
-
+  const katakana = iso2022JpKatakanaIndex();
+  const out = createByteWriter(text.length);
   let state = ENC_ASCII;
-  const fail = (codePoint: number): void => {
-    if (onUnmappable === "throw") {
-      const hex = codePoint.toString(16).toUpperCase().padStart(4, "0");
-      throw new Error(`Cannot encode U+${hex} in ISO-2022-JP`);
+  const switchTo = (nextState: number): void => {
+    if (state !== nextState) {
+      out.push(...ENC_ESCAPES[nextState]);
+      state = nextState;
     }
-    if (state !== ENC_ASCII) {
-      out.push(0x1b, 0x28, 0x42);
-      state = ENC_ASCII;
-    }
-    out.push(0x3f); // "?"
   };
 
-  for (;;) {
-    let codePoint = next();
-    if (codePoint === EOF) {
-      if (state !== ENC_ASCII) {
-        out.push(0x1b, 0x28, 0x42);
-        state = ENC_ASCII;
-      }
-      return Uint8Array.from(out);
-    }
-    if (
-      (state === ENC_ASCII || state === ENC_ROMAN) &&
-      (codePoint === 0x0e || codePoint === 0x0f || codePoint === 0x1b)
-    ) {
-      fail(codePoint);
-      continue;
-    }
-    if (state === ENC_ASCII && codePoint <= 0x7f) {
-      out.push(codePoint);
-      continue;
-    }
-    if (
-      state === ENC_ROMAN &&
-      ((codePoint <= 0x7f && codePoint !== 0x5c && codePoint !== 0x7e) ||
-        codePoint === 0x00a5 ||
-        codePoint === 0x203e)
-    ) {
-      if (codePoint <= 0x7f) {
+  const write = (chunk: string, onUnmappable: OnUnmappable): void => {
+    for (const character of chunk) {
+      let codePoint = character.codePointAt(0) as number;
+      if (
+        codePoint <= 0x7f &&
+        codePoint !== 0x0e &&
+        codePoint !== 0x0f &&
+        codePoint !== 0x1b
+      ) {
+        if (state === ENC_JIS0208 || codePoint === 0x5c || codePoint === 0x7e) {
+          switchTo(ENC_ASCII);
+        }
         out.push(codePoint);
-      } else if (codePoint === 0x00a5) {
-        out.push(0x5c);
-      } else {
-        out.push(0x7e); // U+203E
+        continue;
       }
-      continue;
+      if (codePoint === 0x00a5) {
+        switchTo(ENC_ROMAN);
+        out.push(0x5c);
+        continue;
+      }
+      if (codePoint === 0x203e) {
+        switchTo(ENC_ROMAN);
+        out.push(0x7e);
+        continue;
+      }
+      if (codePoint === 0x2212) {
+        codePoint = 0xff0d;
+      }
+      if (codePoint >= 0xff61 && codePoint <= 0xff9f) {
+        codePoint = katakana[codePoint - 0xff61];
+      }
+      const pointer = encodeIndex.get(codePoint);
+      if (pointer === undefined) {
+        if (typeof onUnmappable === "function") {
+          write(onUnmappable(character), "replace");
+          continue;
+        }
+        if (onUnmappable === "throw") {
+          const hex = codePoint.toString(16).toUpperCase().padStart(4, "0");
+          throw new Error(`Cannot encode U+${hex} in ISO-2022-JP`);
+        }
+        switchTo(ENC_ASCII);
+        out.push(0x3f); // "?"
+        continue;
+      }
+      switchTo(ENC_JIS0208);
+      out.push(Math.floor(pointer / 94) + 0x21, (pointer % 94) + 0x21);
     }
-    if (codePoint <= 0x7f && state !== ENC_ASCII) {
-      prepend.unshift(codePoint);
-      state = ENC_ASCII;
-      out.push(0x1b, 0x28, 0x42);
-      continue;
-    }
-    if ((codePoint === 0x00a5 || codePoint === 0x203e) && state !== ENC_ROMAN) {
-      prepend.unshift(codePoint);
-      state = ENC_ROMAN;
-      out.push(0x1b, 0x28, 0x4a);
-      continue;
-    }
-    if (codePoint === 0x2212) {
-      codePoint = 0xff0d;
-    }
-    const pointer = encodeIndex.get(codePoint);
-    if (pointer === undefined) {
-      fail(codePoint);
-      continue;
-    }
-    if (state !== ENC_JIS0208) {
-      prepend.unshift(codePoint);
-      state = ENC_JIS0208;
-      out.push(0x1b, 0x24, 0x42);
-      continue;
-    }
-    out.push(Math.floor(pointer / 94) + 0x21, (pointer % 94) + 0x21);
-  }
+  };
+
+  write(text, options.onUnmappable ?? "replace");
+  switchTo(ENC_ASCII);
+  return out.finish();
 }
 
 /** ISO-2022-JP (JIS X 0208) per the WHATWG Encoding Standard. */
 export const iso2022Jp: Codec = {
   name: "iso-2022-jp",
+  labels: ["csiso2022jp"],
   encode: iso2022JpEncode,
   decode: iso2022JpDecode,
 };

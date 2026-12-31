@@ -22,6 +22,8 @@ the tables it needs.
 npm install mojiyose
 ```
 
+The type declarations support TypeScript 6.0 and later.
+
 ## Encodings
 
 The base import registers three encodings, referenced by string literal:
@@ -42,6 +44,10 @@ plane on the decode side.
 
 **`"iso-2022-jp"`** (`mojiyose/iso-2022-jp`)：the stateful, escape-based
 ISO-2022-JP.
+
+Every encoding can also be referenced by the labels that the WHATWG Encoding
+Standard lists for it, such as `"sjis"` or `"windows-31j"` for Shift_JIS and
+`"utf8"` for UTF-8. Names and labels ignore case and surrounding whitespace.
 
 ## Usage
 
@@ -98,18 +104,19 @@ codecs stay tree-shakeable. Each module also exports its lower-level functions:
 
 ### Writing a codec
 
-A `Codec` is a name plus the two directions, so a custom encoding is just an
-object:
+A `Codec` is a name plus the two directions, with optional `labels` for other
+names, so a custom encoding is just an object:
 
 ```ts
 import { type Codec, registerCodec } from "mojiyose";
 
 const myCodec: Codec = {
   name: "my-encoding",
+  labels: ["my-enc"],
   encode(text, options) {
     /* string -> Uint8Array */
   },
-  decode(input) {
+  decode(input, options) {
     /* Uint8Array -> string */
   },
 };
@@ -117,22 +124,23 @@ const myCodec: Codec = {
 registerCodec(myCodec);
 ```
 
-`registerCodec(codec)` adds it, `getCodec(name)` returns a registered codec, and
-`listCodecs()` lists the registered names.
+`registerCodec(codec)` adds it, `getCodec(name)` returns the codec registered
+under a name or label, and `listCodecs()` lists the registered names.
 
 ## API
 
 ### `convert(input, from, to, options?)`
 
 Converts `input` (`Uint8Array`) from the `from` encoding to the `to` encoding
-and returns a new `Uint8Array`. Conversions between the two UTF-8 forms only add
-or remove the BOM and leave the remaining bytes untouched, so they are lossless
-even when the input is not valid UTF-8.
+and returns a new `Uint8Array` that never shares memory with `input`.
+Conversions between the two UTF-8 forms only add or remove the BOM and leave the
+remaining bytes untouched, so they are lossless even when the input is not valid
+UTF-8. `options` takes both `onMalformed` and `onUnmappable`, described below.
 
-### `decode(input, from)`
+### `decode(input, from, options?)`
 
 Decodes a `Uint8Array` in the `from` encoding into a string. A leading BOM is
-ignored for both UTF-8 forms. Bytes with no Shift_JIS mapping become U+FFFD.
+ignored for both UTF-8 forms.
 
 ### `encode(text, to, options?)`
 
@@ -157,6 +165,19 @@ detect(bytes); // "shift_jis" | "utf-8" | "utf-8-bom"
 `addUtf8Bom(input)` returns the bytes with a BOM, adding one only if absent.
 `removeUtf8Bom(input)` returns the bytes without a leading BOM.
 
+### Malformed input
+
+The `options.onMalformed` setting controls what `decode` and `convert` do with
+bytes that are not valid in the source encoding:
+
+```ts
+decode(bytes, "shift_jis"); // default "replace" -> U+FFFD
+decode(bytes, "shift_jis", { onMalformed: "throw" }); // throws instead
+```
+
+With `"throw"`, `convert` also rejects invalid UTF-8 between the two UTF-8
+forms.
+
 ### Unmappable characters
 
 The legacy encodings cannot represent every character. The `options.onUnmappable`
@@ -168,25 +189,38 @@ encode("😀", "shift_jis"); // default "replace" -> a "?" (0x3F) byte
 encode("😀", "shift_jis", { onUnmappable: "throw" }); // throws instead
 ```
 
-ISO-2022-JP additionally cannot encode half-width katakana, since its encoder
-has no katakana state; those characters are treated as unmappable too. On
+A function receives the character and returns the string to encode in its place.
+Characters of that string with no mapping become `"?"`. The WHATWG tables have
+no entry for the wave dash U+301C, for example, but map the full-width tilde
+U+FF5E:
+
+```ts
+encode("10\u301c20", "shift_jis", {
+  onUnmappable: (character) => (character === "\u301c" ? "\uff5e" : "?"),
+});
+```
+
+ISO-2022-JP has no half-width katakana on the encode side, so its encoder writes
+those characters as full-width katakana, as the WHATWG Encoding Standard
+specifies. A half-width voiced sound mark becomes a separate full-width mark. On
 `"replace"` the encoder first returns to the ASCII state so the `"?"` byte stays
 unambiguous.
 
 ### Lower-level Shift_JIS access
 
-`shiftJisEncode(text, options?)` and `shiftJisDecode(input)` are exported for
-callers that only need the Shift_JIS codec.
+`shiftJisEncode(text, options?)` and `shiftJisDecode(input, options?)` are
+exported for callers that only need the Shift_JIS codec.
 
 ## How the tables are built
 
-`src/jis0208-table.ts` and `src/jis0212-table.ts` are generated from the
-canonical WHATWG `index-jis0208.txt` and `index-jis0212.txt` by
+The `src/*-table.ts` modules are generated from the canonical WHATWG
+`index-jis0208.txt`, `index-jis0212.txt` and `index-iso-2022-jp-katakana.txt` by
 `scripts/generate-table.ts`. Each generated module embeds its index as a
 base64-encoded little-endian `Uint16` array keyed by pointer, and the runtime
 builds the decode array and encode map from it at first use. jis0208 is shared
 by the Shift_JIS, EUC-JP and ISO-2022-JP codecs; jis0212 is loaded only by
-`mojiyose/euc-jp`. Regenerate both with:
+`mojiyose/euc-jp`, and the katakana index only by `mojiyose/iso-2022-jp`.
+Regenerate them with:
 
 ```sh
 bun run generate:table

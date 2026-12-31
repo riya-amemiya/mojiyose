@@ -1,22 +1,23 @@
 // Shift_JIS codec implemented to the WHATWG Encoding Standard, with both
 // directions driven by the shared jis0208 index in `jis0208.ts`.
 // https://encoding.spec.whatwg.org/#shift_jis-decoder
-import type { Codec, EncodeOptions, OnUnmappable } from "./codec";
-import { codeUnitsToString, REPLACEMENT } from "./decode-util";
+import type { Codec, DecodeOptions, EncodeOptions } from "./codec";
+import { createTextWriter } from "./decode-util";
+import { createByteWriter } from "./encode-util";
 import { jis0208DecodeIndex, jis0208ShiftJisEncodeMap } from "./jis0208";
-
-export type { OnUnmappable };
-/** Retained for backward compatibility; identical to {@link EncodeOptions}. */
-export type ShiftJisEncodeOptions = EncodeOptions;
 
 /**
  * Decodes a Shift_JIS byte sequence into a string. Bytes that cannot be mapped
- * are replaced with U+FFFD, matching the WHATWG decoder's replacement mode.
+ * are replaced with U+FFFD, matching the WHATWG decoder's replacement mode,
+ * unless `onMalformed` is "throw".
  */
-export function shiftJisDecode(input: Uint8Array): string {
+export function shiftJisDecode(
+  input: Uint8Array,
+  options: DecodeOptions = {},
+): string {
   const decodeIndex = jis0208DecodeIndex();
   // Every output is in the BMP, so each is a single UTF-16 code unit.
-  const units: number[] = [];
+  const units = createTextWriter("Shift_JIS", options);
   let lead = 0;
   for (let i = 0; i < input.length; i++) {
     const byte = input[i];
@@ -40,7 +41,7 @@ export function shiftJisDecode(input: Uint8Array): string {
         units.push(codePoint);
         continue;
       }
-      units.push(REPLACEMENT);
+      units.malformed();
       if (byte <= 0x7f) {
         // An ASCII trail byte is reprocessed as a standalone byte.
         i--;
@@ -57,13 +58,13 @@ export function shiftJisDecode(input: Uint8Array): string {
     ) {
       lead = byte;
     } else {
-      units.push(REPLACEMENT);
+      units.malformed();
     }
   }
   if (lead !== 0) {
-    units.push(REPLACEMENT);
+    units.malformed();
   }
-  return codeUnitsToString(units);
+  return units.finish();
 }
 
 /**
@@ -72,11 +73,11 @@ export function shiftJisDecode(input: Uint8Array): string {
  */
 export function shiftJisEncode(
   text: string,
-  options: ShiftJisEncodeOptions = {},
-): Uint8Array {
+  options: EncodeOptions = {},
+): Uint8Array<ArrayBuffer> {
   const encodeIndex = jis0208ShiftJisEncodeMap();
   const onUnmappable = options.onUnmappable ?? "replace";
-  const out: number[] = [];
+  const out = createByteWriter(text.length);
   for (const character of text) {
     let codePoint = character.codePointAt(0) as number;
     if (codePoint <= 0x80) {
@@ -100,6 +101,12 @@ export function shiftJisEncode(
     }
     const pointer = encodeIndex.get(codePoint);
     if (pointer === undefined) {
+      if (typeof onUnmappable === "function") {
+        for (const byte of shiftJisEncode(onUnmappable(character))) {
+          out.push(byte);
+        }
+        continue;
+      }
       if (onUnmappable === "throw") {
         const hex = codePoint.toString(16).toUpperCase().padStart(4, "0");
         throw new Error(`Cannot encode U+${hex} in Shift_JIS`);
@@ -113,12 +120,21 @@ export function shiftJisEncode(
     const offset = trail < 0x3f ? 0x40 : 0x41;
     out.push(lead + leadOffset, trail + offset);
   }
-  return Uint8Array.from(out);
+  return out.finish();
 }
 
 /** Shift_JIS (JIS X 0208) as defined by the WHATWG Encoding Standard. */
 export const shiftJis: Codec = {
   name: "shift_jis",
+  labels: [
+    "csshiftjis",
+    "ms932",
+    "ms_kanji",
+    "shift-jis",
+    "sjis",
+    "windows-31j",
+    "x-sjis",
+  ],
   encode: shiftJisEncode,
   decode: shiftJisDecode,
 };

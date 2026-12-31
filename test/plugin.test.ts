@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { eucJp } from "../src/euc-jp";
 import {
   convert,
@@ -27,6 +27,18 @@ describe("built-in registry", () => {
   it("throws a directed error for an unregistered name", () => {
     expect(() => encode(text, "euc-jp")).toThrow(/Unknown encoding "euc-jp"/);
   });
+
+  for (const label of ["Shift_JIS", "sjis", "windows-31j", " MS932 "]) {
+    it(`resolves the label "${label}" to shift_jis`, () => {
+      expect(getCodec(label)?.name).toBe("shift_jis");
+    });
+  }
+
+  for (const label of ["UTF-8", "utf8"]) {
+    it(`resolves the label "${label}" to utf-8`, () => {
+      expect(getCodec(label)?.name).toBe("utf-8");
+    });
+  }
 });
 
 describe("passing a codec object directly", () => {
@@ -56,5 +68,24 @@ describe("registering an extra codec", () => {
     expect(convert(bytes, "iso-2022-jp", "utf-8")).toEqual(
       new TextEncoder().encode(text),
     );
+  });
+
+  it("lets it be referenced by its labels afterwards", () => {
+    registerCodec(iso2022Jp);
+    expect(getCodec("csISO2022JP")).toBe(iso2022Jp);
+  });
+
+  it("keeps the labels of a name when its codec is replaced", () => {
+    const replacement = { ...iso2022Jp, labels: undefined };
+    registerCodec(iso2022Jp);
+    registerCodec(replacement);
+    expect(getCodec("csiso2022jp")).toBe(replacement);
+  });
+
+  it("prefers a registered name over a label", () => {
+    const cp932 = { ...iso2022Jp, name: "MS932", labels: [] };
+    registerCodec(cp932);
+    expect(getCodec("ms932")).toBe(cp932);
+    expect(listCodecs()).toContain("MS932");
   });
 });

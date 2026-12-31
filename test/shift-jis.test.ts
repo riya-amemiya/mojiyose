@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { shiftJisDecode, shiftJisEncode } from "../src/index";
 
 const samples = [
@@ -65,6 +65,29 @@ describe("unmappable characters", () => {
       shiftJisEncode("\u{1f600}", { onUnmappable: "throw" }),
     ).toThrow(/Cannot encode/);
   });
+
+  it("encodes the string returned by an onUnmappable function", () => {
+    expect(
+      Array.from(shiftJisEncode("\u301c", { onUnmappable: () => "\uff5e" })),
+    ).toEqual([0x81, 0x60]);
+  });
+
+  it("replaces unmappable characters of the returned string with ?", () => {
+    expect(
+      Array.from(
+        shiftJisEncode("\u{1f600}", {
+          onUnmappable: (character) => `[${character}]`,
+        }),
+      ),
+    ).toEqual([0x5b, 0x3f, 0x5d]);
+  });
+});
+
+describe("long input", () => {
+  it("round-trips text longer than one decoding chunk", () => {
+    const text = "\u3042a".repeat(0x8000);
+    expect(shiftJisDecode(shiftJisEncode(text))).toBe(text);
+  });
 });
 
 describe("malformed Shift_JIS input", () => {
@@ -74,5 +97,11 @@ describe("malformed Shift_JIS input", () => {
 
   it("reprocesses an ASCII trail byte after the replacement character", () => {
     expect(shiftJisDecode(Uint8Array.of(0x82, 0x20))).toBe("� ");
+  });
+
+  it('throws when onMalformed is "throw"', () => {
+    expect(() =>
+      shiftJisDecode(Uint8Array.of(0x82), { onMalformed: "throw" }),
+    ).toThrow(/Cannot decode/);
   });
 });

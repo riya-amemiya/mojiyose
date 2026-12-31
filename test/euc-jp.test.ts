@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { eucJp, eucJpDecode, eucJpEncode } from "../src/euc-jp";
 
 const samples = [
@@ -71,6 +71,22 @@ describe("unmappable characters", () => {
       /Cannot encode/,
     );
   });
+
+  it("encodes the string returned by an onUnmappable function", () => {
+    expect(
+      Array.from(eucJpEncode("\u301c", { onUnmappable: () => "\uff5e" })),
+    ).toEqual([0xa1, 0xc1]);
+  });
+
+  it("replaces unmappable characters of the returned string with ?", () => {
+    expect(
+      Array.from(
+        eucJpEncode("\u{1f600}", {
+          onUnmappable: (character) => `[${character}]`,
+        }),
+      ),
+    ).toEqual([0x5b, 0x3f, 0x5d]);
+  });
 });
 
 describe("malformed input", () => {
@@ -80,6 +96,12 @@ describe("malformed input", () => {
 
   it("reprocesses an ASCII trail byte after the replacement character", () => {
     expect(eucJpDecode(Uint8Array.of(0xa1, 0x20))).toBe("� ");
+  });
+
+  it('throws when onMalformed is "throw"', () => {
+    expect(() =>
+      eucJpDecode(Uint8Array.of(0xa1), { onMalformed: "throw" }),
+    ).toThrow(/Cannot decode/);
   });
 });
 
